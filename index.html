@@ -1,0 +1,1439 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DXF核图工具</title>
+<style>
+:root{
+  --bg:#0d1117; --panel:#131920; --panel2:#1a222c; --line:#232d39;
+  --text:#d6dee8; --muted:#7d8b9c;
+  --red:#ff5252; --green:#35d07f; --yellow:#ffd54a; --cyan:#39d0d8;
+}
+*{box-sizing:border-box;}
+html,body{height:100%;margin:0;overflow:hidden;}
+body{
+  background:var(--bg);color:var(--text);
+  font:13px/1.5 "Microsoft YaHei","PingFang SC","Segoe UI",system-ui,sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+.app{display:grid;grid-template-columns:284px 1fr;height:100vh;}
+
+/* ---------- 侧栏 ---------- */
+aside{
+  background:var(--panel);border-right:1px solid var(--line);
+  display:flex;flex-direction:column;gap:16px;padding:18px 16px;overflow-y:auto;
+}
+aside::-webkit-scrollbar{width:6px;}
+aside::-webkit-scrollbar-thumb{background:#28323f;border-radius:3px;}
+
+.brand{display:flex;align-items:center;gap:9px;font-size:15.5px;font-weight:700;letter-spacing:.6px;}
+.logo{
+  width:24px;height:24px;border-radius:7px;flex:0 0 auto;
+  background:linear-gradient(135deg,#ff5252,#ffd54a 52%,#35d07f);
+}
+
+.insert{
+  display:flex;align-items:center;justify-content:center;gap:8px;
+  height:40px;border-radius:9px;cursor:pointer;user-select:none;
+  background:#1c2733;border:1px dashed #36495e;color:#cbd8e8;font-size:13px;
+  transition:.15s;
+}
+.insert:hover{background:#22303f;border-color:#4d6a88;color:#fff;}
+
+.flist{display:flex;flex-direction:column;gap:7px;}
+.frow{
+  display:flex;align-items:center;gap:8px;height:32px;padding:0 8px;
+  background:var(--panel2);border:1px solid var(--line);border-radius:8px;font-size:12px;
+}
+.frow.on{border-color:#2f4152;}
+.dot{width:7px;height:7px;border-radius:2px;flex:0 0 auto;background:#3b4757;}
+.frow.on .dot.a{background:var(--red);} .frow.on .dot.b{background:var(--green);}
+.tag{color:var(--muted);flex:0 0 auto;font-size:11.5px;}
+.frow.on .tag{color:#9fb0c4;}
+.fname{
+  flex:1;min-width:0;color:#c6d2e2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  font-size:11.5px;
+}
+.frow:not(.on) .fname{color:#4a5666;}
+.fx{
+  flex:0 0 auto;width:18px;height:18px;line-height:1;border:none;border-radius:5px;
+  background:transparent;color:#5c6a7c;cursor:pointer;font-size:14px;padding:0;
+  display:none;
+}
+.frow.on .fx{display:block;}
+.fx:hover{background:#2c3947;color:#d6dee8;}
+
+.grp{display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--line);padding-top:14px;}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px;}
+.row label{font-size:12px;color:#a9b6c7;}
+.num,.sel{
+  background:#1b242f;border:1px solid var(--line);color:var(--text);
+  border-radius:7px;padding:5px 8px;font-size:12px;outline:none;font-family:inherit;
+}
+.num{width:78px;text-align:right;}
+.sel{width:132px;}
+.num:focus,.sel:focus{border-color:#40607f;}
+
+.chk{display:flex;align-items:center;gap:8px;font-size:12px;color:#a9b6c7;cursor:pointer;user-select:none;}
+.chk input{accent-color:#4b7bec;width:13px;height:13px;cursor:pointer;}
+
+.save{
+  margin-top:auto;height:40px;border-radius:9px;border:1px solid #f0c23c;cursor:pointer;
+  background:linear-gradient(180deg,#ffd54a,#efb428);color:#241a06;font-weight:700;
+  font-size:13px;font-family:inherit;transition:.15s;
+}
+.save:hover{filter:brightness(1.06);}
+.save:disabled{opacity:.35;cursor:not-allowed;filter:none;}
+
+/* ---------- 画布 ---------- */
+main{position:relative;overflow:hidden;background:#0a0e13;}
+canvas{display:block;width:100%;height:100%;cursor:grab;}
+canvas.drag{cursor:grabbing;}
+
+.fit{
+  position:absolute;top:12px;right:12px;height:28px;padding:0 12px;
+  border-radius:7px;border:1px solid #26313e;background:rgba(20,27,35,.8);
+  color:#93a2b4;font-size:11.5px;cursor:pointer;font-family:inherit;
+  backdrop-filter:blur(6px);
+}
+.fit:hover{color:#dbe6f3;border-color:#3a4b5f;}
+
+.hud{
+  position:absolute;left:12px;bottom:11px;display:flex;gap:14px;align-items:center;
+  font-size:11px;color:#6d7b8d;pointer-events:none;
+  background:rgba(14,19,26,.7);padding:5px 11px;border-radius:7px;border:1px solid #1b232e;
+}
+.hud b{color:#b8c6d8;font-variant-numeric:tabular-nums;font-weight:600;}
+.hud i{width:1px;height:10px;background:#26313e;}
+
+.toast{
+  position:absolute;left:50%;top:14px;transform:translate(-50%,-12px);
+  background:rgba(23,31,41,.96);border:1px solid #35506e;color:#dbe7f6;
+  padding:8px 14px;border-radius:9px;font-size:12px;opacity:0;transition:.22s;
+  pointer-events:none;box-shadow:0 8px 26px rgba(0,0,0,.5);max-width:70%;
+}
+.toast.show{opacity:1;transform:translate(-50%,0);}
+.toast.err{border-color:#7a3030;color:#ffc9c9;}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <div class="brand"><div class="logo"></div>DXF核图工具</div>
+
+    <label class="insert" id="dropZone">
+      <input type="file" id="fileDXF" accept=".dxf" multiple hidden>
+      <span>＋ 插入 DXF</span>
+    </label>
+
+    <div class="flist">
+      <div class="frow" id="rowA">
+        <i class="dot a"></i><span class="tag">块1</span>
+        <span class="fname" id="nameA">—</span>
+        <button class="fx" id="clearA" title="移除">×</button>
+      </div>
+      <div class="frow" id="rowB">
+        <i class="dot b"></i><span class="tag">块2</span>
+        <span class="fname" id="nameB">—</span>
+        <button class="fx" id="clearB" title="移除">×</button>
+      </div>
+    </div>
+
+    <div class="grp">
+      <div class="row">
+        <label for="tol">容差</label>
+        <input class="num" id="tol" type="number" value="0.5" min="0.0001" step="0.1">
+      </div>
+      <div class="row">
+        <label for="align">基准点</label>
+        <select class="sel" id="align">
+          <option value="origin">原点 (0,0)</option>
+          <option value="center">图形中心</option>
+        </select>
+      </div>
+      <label class="chk"><input type="checkbox" id="chkRaw"> 原始色叠加</label>
+      <label class="chk"><input type="checkbox" id="chkBox" checked> 差异框</label>
+      <label class="chk"><input type="checkbox" id="chkOrigin" checked> 原点标记</label>
+      <label class="chk"><input type="checkbox" id="chkOnlyDiff"> 仅差异</label>
+    </div>
+
+    <button class="save" id="btnSave" disabled>另存为</button>
+  </aside>
+
+  <main>
+    <canvas id="cv"></canvas>
+    <button class="fit" id="btnFit">适应窗口</button>
+    <div class="hud">
+      <span><b id="hudXY">0.000, 0.000</b></span>
+      <i></i>
+      <span>相同 <b id="hudSame">0</b></span>
+      <span>仅块1 <b id="hudA">0</b></span>
+      <span>仅块2 <b id="hudB">0</b></span>
+      <span>差异 <b id="hudBox">0</b></span>
+      <i></i>
+      <span><b id="hudScale">1:1</b></span>
+    </div>
+    <div class="toast" id="toast"></div>
+  </main>
+</div>
+
+<script>
+'use strict';
+
+/* =========================================================
+ *  0. 工具
+ * ========================================================= */
+const DEG = Math.PI / 180;
+const TAU = Math.PI * 2;
+const ID = [1, 0, 0, 1, 0, 0];
+const $ = (s) => document.querySelector(s);
+
+function nf(v) {
+  if (!isFinite(v)) return '0.0';
+  let s = v.toFixed(6);
+  if (s.indexOf('.') >= 0) {
+    s = s.replace(/0+$/, '');
+    if (s.endsWith('.')) s += '0';
+  }
+  return s === '-0.0' ? '0.0' : s;
+}
+function degOf(rad) {
+  let d = rad / DEG;
+  d = ((d % 360) + 360) % 360;
+  return d;
+}
+function up(v) { return String(v == null ? '' : v).trim().toUpperCase(); }
+function numOf(list, code, def) {
+  for (let i = 0; i < list.length; i++) if (list[i][0] === code) {
+    const n = Number(list[i][1]);
+    return isFinite(n) ? n : def;
+  }
+  return def;
+}
+function strOf(list, code, def) {
+  for (let i = 0; i < list.length; i++) if (list[i][0] === code) return String(list[i][1]);
+  return def;
+}
+function ptOf(list, code) {
+  let x = null, y = null;
+  for (let i = 0; i < list.length; i++) {
+    if (list[i][0] === code) x = Number(list[i][1]);
+    else if (list[i][0] === code + 10) y = Number(list[i][1]);
+  }
+  return (x != null && y != null && isFinite(x) && isFinite(y)) ? [x, y] : null;
+}
+function matMul(m, n) {
+  return [
+    m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1],
+    m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3],
+    m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]
+  ];
+}
+function applyM(m, x, y) {
+  return [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+}
+function scaleOf(m) { return (Math.hypot(m[0], m[1]) + Math.hypot(m[2], m[3])) / 2; }
+function rotOf(m) { return Math.atan2(m[1], m[0]); }
+
+/* =========================================================
+ *  1. DXF 解析
+ * ========================================================= */
+function tokenize(text) {
+  const raw = text.split(/\r\n|\n|\r/);
+  const pairs = [];
+  let i = 0;
+  while (i < raw.length - 1) {
+    const cs = raw[i].trim();
+    const code = cs === '' ? NaN : Number(cs);
+    if (!isFinite(code)) { i++; continue; }
+    pairs.push([code, raw[i + 1]]);
+    i += 2;
+  }
+  return pairs;
+}
+
+function parseEntityList(seg) {
+  const ents = [];
+  let i = 0;
+  while (i < seg.length) {
+    if (seg[i][0] !== 0) { i++; continue; }
+    const type = up(seg[i][1]);
+    if (type === 'ENDSEC' || type === 'ENDBLK' || type === 'SEQEND') { i++; continue; }
+
+    let j = i + 1;
+    const ordered = [];
+    while (j < seg.length && seg[j][0] !== 0) { ordered.push(seg[j]); j++; }
+
+    const e = { type, ordered };
+
+    if (type === 'POLYLINE') {
+      e.verts = [];
+      let k = j;
+      while (k < seg.length && seg[k][0] === 0 && up(seg[k][1]) === 'VERTEX') {
+        let m = k + 1;
+        const vo = [];
+        while (m < seg.length && seg[m][0] !== 0) { vo.push(seg[m]); m++; }
+        e.verts.push({ x: numOf(vo, 10, 0), y: numOf(vo, 20, 0), bulge: numOf(vo, 42, 0) });
+        k = m;
+      }
+      if (k < seg.length && seg[k][0] === 0 && up(seg[k][1]) === 'SEQEND') k++;
+      j = k;
+    }
+
+    ents.push(e);
+    i = j;
+  }
+  return ents;
+}
+
+function parseTablesSection(seg, doc) {
+  for (let i = 0; i < seg.length; i++) {
+    if (seg[i][0] === 0 && up(seg[i][1]) === 'LAYER') {
+      let j = i + 1;
+      const o = [];
+      while (j < seg.length && seg[j][0] !== 0) { o.push(seg[j]); j++; }
+      const name = strOf(o, 2, '');
+      if (name) doc.layers[name.toUpperCase()] = { name, color: Math.abs(numOf(o, 62, 7)) };
+      i = j - 1;
+    }
+  }
+}
+
+function parseBlocksSection(seg, doc) {
+  let i = 0;
+  while (i < seg.length) {
+    if (!(seg[i][0] === 0 && up(seg[i][1]) === 'BLOCK')) { i++; continue; }
+
+    let j = i + 1;
+    const hdr = [];
+    while (j < seg.length && seg[j][0] !== 0) { hdr.push(seg[j]); j++; }
+
+    const name = String(strOf(hdr, 2, '') || strOf(hdr, 3, '')).trim();
+    let k = j;
+    while (k < seg.length && !(seg[k][0] === 0 && up(seg[k][1]) === 'ENDBLK')) k++;
+
+    if (name && k > j) {
+      const blk = { name, entities: parseEntityList(seg.slice(j, k)) };
+      doc.blocks[name] = blk;
+      doc.blocks[name.toUpperCase()] = blk;
+    }
+    i = k + 1;
+  }
+}
+
+function parseDXF(text) {
+  const pairs = tokenize(text);
+  const doc = { layers: {}, blocks: {}, entities: [], insunits: 0 };
+  const N = pairs.length;
+  let i = 0;
+
+  while (i < N) {
+    if (pairs[i][0] === 0 && up(pairs[i][1]) === 'SECTION') {
+      const name = (pairs[i + 1] && pairs[i + 1][0] === 2) ? up(pairs[i + 1][1]) : '';
+      let j = i + 2;
+      while (j < N && !(pairs[j][0] === 0 && up(pairs[j][1]) === 'ENDSEC')) j++;
+      const seg = pairs.slice(i + 2, j);
+
+      if (name === 'BLOCKS') parseBlocksSection(seg, doc);
+      else if (name === 'ENTITIES') doc.entities = doc.entities.concat(parseEntityList(seg));
+      else if (name === 'TABLES') parseTablesSection(seg, doc);
+      else if (name === 'HEADER') doc.insunits = numOf(seg, 70, 0);
+
+      i = j + 1;
+    } else i++;
+  }
+  return doc;
+}
+
+/* =========================================================
+ *  2. 图元构建
+ * ========================================================= */
+function bulgeArc(p1, p2, b) {
+  const dx = p2.x - p1.x, dy = p2.y - p1.y;
+  const chord = Math.hypot(dx, dy);
+  if (chord < 1e-12) return null;
+  const theta = 4 * Math.atan(b);
+  const r = Math.abs(chord / (2 * Math.sin(theta / 2)));
+  const mx = (p1.x + p2.x) / 2, my = (p1.y + p2.y) / 2;
+  const h = Math.sqrt(Math.max(0, r * r - (chord / 2) * (chord / 2)));
+  const nx = -dy / chord, ny = dx / chord;
+  const sg = b > 0 ? 1 : -1;
+  const cx = mx + nx * h * sg, cy = my + ny * h * sg;
+
+  let a0, a1;
+  if (b > 0) {
+    a0 = Math.atan2(p1.y - cy, p1.x - cx);
+    a1 = Math.atan2(p2.y - cy, p2.x - cx);
+    while (a1 <= a0) a1 += TAU;
+  } else {
+    a0 = Math.atan2(p2.y - cy, p2.x - cx);
+    a1 = Math.atan2(p1.y - cy, p1.x - cx);
+    while (a1 <= a0) a1 += TAU;
+  }
+  return { t: 'arc', c: [cx, cy], r, a0, a1 };
+}
+
+function polyPrims(verts, closed, out) {
+  const n = verts.length;
+  if (n < 2) return;
+  const cnt = closed ? n : n - 1;
+  for (let i = 0; i < cnt; i++) {
+    const p1 = verts[i], p2 = verts[(i + 1) % n];
+    const b = p1.bulge || 0;
+    if (Math.abs(b) < 1e-9) {
+      out.push({ t: 'line', a: [p1.x, p1.y], b: [p2.x, p2.y] });
+    } else {
+      const arc = bulgeArc(p1, p2, b);
+      if (arc && isFinite(arc.r) && arc.r > 1e-9) out.push(arc);
+      else out.push({ t: 'line', a: [p1.x, p1.y], b: [p2.x, p2.y] });
+    }
+  }
+}
+
+function buildPrims(e) {
+  const o = e.ordered;
+  const n = (c, d) => numOf(o, c, d === undefined ? 0 : d);
+  const out = [];
+
+  switch (e.type) {
+    case 'LINE':
+      out.push({ t: 'line', a: [n(10), n(20)], b: [n(11), n(21)] });
+      break;
+
+    case 'LWPOLYLINE': {
+      const verts = [];
+      let cur = null;
+      for (let i = 0; i < o.length; i++) {
+        const c = o[i][0], v = o[i][1];
+        if (c === 10) { cur = { x: Number(v) || 0, y: 0, bulge: 0 }; verts.push(cur); }
+        else if (c === 20 && cur) cur.y = Number(v) || 0;
+        else if (c === 42 && cur) cur.bulge = Number(v) || 0;
+      }
+      polyPrims(verts, (n(70) & 1) === 1, out);
+      break;
+    }
+
+    case 'POLYLINE': {
+      const verts = (e.verts || []).map(v => ({ x: v.x, y: v.y, bulge: v.bulge || 0 }));
+      polyPrims(verts, (n(70) & 1) === 1, out);
+      break;
+    }
+
+    case 'CIRCLE':
+      out.push({ t: 'arc', c: [n(10), n(20)], r: n(40), a0: 0, a1: TAU });
+      break;
+
+    case 'ARC': {
+      let a0 = n(50) * DEG, a1 = n(51) * DEG;
+      while (a1 <= a0) a1 += TAU;
+      out.push({ t: 'arc', c: [n(10), n(20)], r: n(40), a0, a1 });
+      break;
+    }
+
+    case 'ELLIPSE': {
+      const c = [n(10), n(20)];
+      const vx = n(11, 1), vy = n(21, 0);
+      const a = Math.hypot(vx, vy) || 1;
+      const bb = a * (n(40, 1) || 1);
+      const rot = Math.atan2(vy, vx);
+      let t0 = n(41, 0), t1 = n(42, TAU);
+      if (t1 <= t0) t1 += TAU;
+      const steps = Math.max(24, Math.min(180, Math.round((t1 - t0) / TAU * 96)));
+      let prev = null;
+      for (let i = 0; i <= steps; i++) {
+        const t = t0 + (t1 - t0) * i / steps;
+        const px = a * Math.cos(t), py = bb * Math.sin(t);
+        const wx = c[0] + px * Math.cos(rot) - py * Math.sin(rot);
+        const wy = c[1] + px * Math.sin(rot) + py * Math.cos(rot);
+        if (prev) out.push({ t: 'line', a: [prev[0], prev[1]], b: [wx, wy] });
+        prev = [wx, wy];
+      }
+      break;
+    }
+
+    case 'SPLINE': {
+      const cps = [], fps = [];
+      let cx = null, fx = null;
+      for (let i = 0; i < o.length; i++) {
+        const c = o[i][0], v = Number(o[i][1]);
+        if (c === 10) { cx = { x: v, y: 0 }; cps.push(cx); }
+        else if (c === 20 && cx) cx.y = v;
+        else if (c === 11) { fx = { x: v, y: 0 }; fps.push(fx); }
+        else if (c === 21 && fx) fx.y = v;
+      }
+      const pts = (fps.length >= 2 ? fps : cps).filter(p => isFinite(p.x) && isFinite(p.y));
+      for (let i = 0; i < pts.length - 1; i++) {
+        out.push({ t: 'line', a: [pts[i].x, pts[i].y], b: [pts[i + 1].x, pts[i + 1].y] });
+      }
+      break;
+    }
+
+    case 'POINT':
+      out.push({ t: 'point', p: [n(10), n(20)] });
+      break;
+
+    case 'TEXT':
+      out.push({ t: 'text', p: [n(10), n(20)], h: n(40, 2.5), s: strOf(o, 1, ''), rot: n(50) * DEG });
+      break;
+
+    case 'MTEXT': {
+      let s = '';
+      for (let i = 0; i < o.length; i++) if (o[i][0] === 1 || o[i][0] === 3) s += String(o[i][1]);
+      s = s.replace(/\\P/gi, ' ').replace(/\\[A-Za-z][^;]*;/g, '').replace(/[{}]/g, '');
+      out.push({ t: 'text', p: [n(10), n(20)], h: n(40, 2.5), s, rot: n(50) * DEG });
+      break;
+    }
+
+    case 'INSERT':
+      out.push({
+        t: 'insert', name: up(strOf(o, 2, '')),
+        pos: [n(10), n(20)],
+        sx: n(41, 1) || 1, sy: n(42, 1) || 1,
+        rot: n(50) * DEG
+      });
+      break;
+
+    case 'SOLID':
+    case '3DFACE':
+    case 'TRACE': {
+      const order = e.type === 'SOLID' ? [10, 11, 13, 12] : [10, 11, 12, 13];
+      const pts = [];
+      for (const b of order) { const p = ptOf(o, b); if (p) pts.push(p); }
+      if (pts.length >= 3) {
+        for (let i = 0; i < pts.length; i++) {
+          const a = pts[i], b2 = pts[(i + 1) % pts.length];
+          out.push({ t: 'line', a: [a[0], a[1]], b: [b2[0], b2[1]] });
+        }
+      }
+      break;
+    }
+
+    default:
+      break;
+  }
+  return out;
+}
+
+/* =========================================================
+ *  3. 炸开到世界坐标
+ * ========================================================= */
+function addEntity(geom, prims, m, doc, depth) {
+  for (let i = 0; i < prims.length; i++) {
+    const p = prims[i];
+    if (p.t === 'insert') {
+      if (depth > 10) continue;
+      const blk = doc.blocks[p.name] || doc.blocks[p.name.toUpperCase()];
+      if (!blk) continue;
+      const cs = Math.cos(p.rot), sn = Math.sin(p.rot);
+      const local = [p.sx * cs, p.sx * sn, -p.sy * sn, p.sy * cs, p.pos[0], p.pos[1]];
+      const nm = matMul(m, local);
+      for (let k = 0; k < blk.entities.length; k++) {
+        addEntity(geom, buildPrims(blk.entities[k]), nm, doc, depth + 1);
+      }
+      continue;
+    }
+    if (p.t === 'line') {
+      const a = applyM(m, p.a[0], p.a[1]);
+      const b = applyM(m, p.b[0], p.b[1]);
+      if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 1e-9) continue;
+      geom.lines.push({ x1: a[0], y1: a[1], x2: b[0], y2: b[1] });
+    } else if (p.t === 'arc') {
+      if (!isFinite(p.r) || p.r <= 1e-9) continue;
+      const c = applyM(m, p.c[0], p.c[1]);
+      const sc = scaleOf(m) || 1;
+      const rot = rotOf(m);
+      geom.arcs.push({ cx: c[0], cy: c[1], r: p.r * sc, a0: p.a0 + rot, a1: p.a1 + rot });
+    } else if (p.t === 'point') {
+      const c = applyM(m, p.p[0], p.p[1]);
+      geom.points.push({ x: c[0], y: c[1] });
+    } else if (p.t === 'text') {
+      if (!p.s) continue;
+      const c = applyM(m, p.p[0], p.p[1]);
+      geom.texts.push({
+        x: c[0], y: c[1],
+        h: (p.h || 2.5) * (scaleOf(m) || 1),
+        s: p.s, rot: p.rot + rotOf(m)
+      });
+    }
+  }
+}
+
+function boundsOf(g) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const add = (x, y, pad) => {
+    const pr = pad || 0;
+    if (x - pr < x0) x0 = x - pr;
+    if (y - pr < y0) y0 = y - pr;
+    if (x + pr > x1) x1 = x + pr;
+    if (y + pr > y1) y1 = y + pr;
+  };
+  for (const l of g.lines) { add(l.x1, l.y1); add(l.x2, l.y2); }
+  for (const a of g.arcs) add(a.cx, a.cy, a.r);
+  for (const p of g.points) add(p.x, p.y);
+  for (const t of g.texts) add(t.x, t.y, (t.h || 1) * 0.6);
+  if (!isFinite(x0)) return null;
+  return { x0, y0, x1, y1 };
+}
+
+function flattenDoc(doc) {
+  const geom = { lines: [], arcs: [], texts: [], points: [], bounds: null };
+  for (const e of doc.entities) addEntity(geom, buildPrims(e), ID, doc, 0);
+  geom.bounds = boundsOf(geom);
+  return geom;
+}
+
+function translateGeom(g, dx, dy) {
+  if (!dx && !dy) return g;
+  const o = { lines: [], arcs: [], texts: [], points: [], bounds: null };
+  for (const l of g.lines) o.lines.push({ x1: l.x1 + dx, y1: l.y1 + dy, x2: l.x2 + dx, y2: l.y2 + dy });
+  for (const a of g.arcs) o.arcs.push({ cx: a.cx + dx, cy: a.cy + dy, r: a.r, a0: a.a0, a1: a.a1 });
+  for (const p of g.points) o.points.push({ x: p.x + dx, y: p.y + dy });
+  for (const t of g.texts) o.texts.push({ x: t.x + dx, y: t.y + dy, h: t.h, s: t.s, rot: t.rot });
+  o.bounds = boundsOf(o);
+  return o;
+}
+
+/* =========================================================
+ *  4. 比对
+ * ========================================================= */
+function angClose(a, b, eps) {
+  let d = Math.abs(a - b) % TAU;
+  if (d > Math.PI) d = TAU - d;
+  return d <= eps;
+}
+function addIdx(map, k, i) {
+  let a = map.get(k);
+  if (!a) { a = []; map.set(k, a); }
+  a.push(i);
+}
+
+function compareGeom(A, B, tol) {
+  const cell = Math.max(tol * 4, 1e-9);
+  const keyOf = (x, y) => (Math.floor(x / cell)) + '|' + (Math.floor(y / cell));
+  const near = (u, v) => Math.abs(u - v) <= tol;
+
+  const res = {
+    aLine: new Uint8Array(A.lines.length), bLine: new Uint8Array(B.lines.length),
+    aArc: new Uint8Array(A.arcs.length), bArc: new Uint8Array(B.arcs.length),
+    aPt: new Uint8Array(A.points.length), bPt: new Uint8Array(B.points.length),
+    aTx: new Uint8Array(A.texts.length), bTx: new Uint8Array(B.texts.length),
+    boxes: [], stats: {}
+  };
+
+  /* 直线 */
+  const bMap = new Map();
+  for (let i = 0; i < B.lines.length; i++) {
+    const l = B.lines[i];
+    addIdx(bMap, keyOf(l.x1, l.y1), i);
+    addIdx(bMap, keyOf(l.x2, l.y2), i);
+  }
+  for (let i = 0; i < A.lines.length; i++) {
+    const l = A.lines[i];
+    const bx = Math.floor(l.x1 / cell), by = Math.floor(l.y1 / cell);
+    let hit = -1;
+    for (let dx = -1; dx <= 1 && hit < 0; dx++) {
+      for (let dy = -1; dy <= 1 && hit < 0; dy++) {
+        const arr = bMap.get((bx + dx) + '|' + (by + dy));
+        if (!arr) continue;
+        for (let k = 0; k < arr.length; k++) {
+          const j = arr[k];
+          if (res.bLine[j]) continue;
+          const t = B.lines[j];
+          if ((near(l.x1, t.x1) && near(l.y1, t.y1) && near(l.x2, t.x2) && near(l.y2, t.y2)) ||
+              (near(l.x1, t.x2) && near(l.y1, t.y2) && near(l.x2, t.x1) && near(l.y2, t.y1))) {
+            hit = j; break;
+          }
+        }
+      }
+    }
+    if (hit >= 0) { res.aLine[i] = 1; res.bLine[hit] = 1; }
+  }
+
+  /* 圆弧 */
+  const bArcMap = new Map();
+  for (let i = 0; i < B.arcs.length; i++) addIdx(bArcMap, keyOf(B.arcs[i].cx, B.arcs[i].cy), i);
+  for (let i = 0; i < A.arcs.length; i++) {
+    const a = A.arcs[i];
+    const bx = Math.floor(a.cx / cell), by = Math.floor(a.cy / cell);
+    let hit = -1;
+    for (let dx = -1; dx <= 1 && hit < 0; dx++) {
+      for (let dy = -1; dy <= 1 && hit < 0; dy++) {
+        const arr = bArcMap.get((bx + dx) + '|' + (by + dy));
+        if (!arr) continue;
+        for (let k = 0; k < arr.length; k++) {
+          const j = arr[k];
+          if (res.bArc[j]) continue;
+          const t = B.arcs[j];
+          if (near(a.cx, t.cx) && near(a.cy, t.cy) && Math.abs(a.r - t.r) <= tol) {
+            const eps = tol / Math.max(a.r, 1e-6) + 1e-6;
+            if (angClose(a.a0, t.a0, eps) && angClose(a.a1, t.a1, eps)) { hit = j; break; }
+          }
+        }
+      }
+    }
+    if (hit >= 0) { res.aArc[i] = 1; res.bArc[hit] = 1; }
+  }
+
+  /* 点 */
+  const bPtMap = new Map();
+  for (let i = 0; i < B.points.length; i++) addIdx(bPtMap, keyOf(B.points[i].x, B.points[i].y), i);
+  for (let i = 0; i < A.points.length; i++) {
+    const p = A.points[i];
+    const bx = Math.floor(p.x / cell), by = Math.floor(p.y / cell);
+    let hit = -1;
+    for (let dx = -1; dx <= 1 && hit < 0; dx++) for (let dy = -1; dy <= 1 && hit < 0; dy++) {
+      const arr = bPtMap.get((bx + dx) + '|' + (by + dy));
+      if (!arr) continue;
+      for (const j of arr) {
+        if (res.bPt[j]) continue;
+        if (near(p.x, B.points[j].x) && near(p.y, B.points[j].y)) { hit = j; break; }
+      }
+    }
+    if (hit >= 0) { res.aPt[i] = 1; res.bPt[hit] = 1; }
+  }
+
+  /* 文字 */
+  const bTxMap = new Map();
+  for (let i = 0; i < B.texts.length; i++) addIdx(bTxMap, keyOf(B.texts[i].x, B.texts[i].y), i);
+  for (let i = 0; i < A.texts.length; i++) {
+    const t = A.texts[i];
+    const bx = Math.floor(t.x / cell), by = Math.floor(t.y / cell);
+    let hit = -1;
+    for (let dx = -1; dx <= 1 && hit < 0; dx++) for (let dy = -1; dy <= 1 && hit < 0; dy++) {
+      const arr = bTxMap.get((bx + dx) + '|' + (by + dy));
+      if (!arr) continue;
+      for (const j of arr) {
+        if (res.bTx[j]) continue;
+        const s = B.texts[j];
+        if (near(t.x, s.x) && near(t.y, s.y) && String(t.s).trim() === String(s.s).trim()) { hit = j; break; }
+      }
+    }
+    if (hit >= 0) { res.aTx[i] = 1; res.bTx[hit] = 1; }
+  }
+
+  /* 统计 */
+  let same = 0, onlyA = 0, onlyB = 0;
+  for (let i = 0; i < res.aLine.length; i++) { if (res.aLine[i]) same++; else onlyA++; }
+  for (let i = 0; i < res.aArc.length; i++) { if (res.aArc[i]) same++; else onlyA++; }
+  for (let i = 0; i < res.aPt.length; i++) { if (res.aPt[i]) same++; else onlyA++; }
+  for (let i = 0; i < res.aTx.length; i++) { if (res.aTx[i]) same++; else onlyA++; }
+  for (let i = 0; i < res.bLine.length; i++) if (!res.bLine[i]) onlyB++;
+  for (let i = 0; i < res.bArc.length; i++) if (!res.bArc[i]) onlyB++;
+  for (let i = 0; i < res.bPt.length; i++) if (!res.bPt[i]) onlyB++;
+  for (let i = 0; i < res.bTx.length; i++) if (!res.bTx[i]) onlyB++;
+
+  /* 差异区 */
+  const bb = A.bounds || B.bounds;
+  const diag = bb ? Math.max(Math.hypot(bb.x1 - bb.x0, bb.y1 - bb.y0), tol * 100) : 1000;
+  const gap = Math.max(tol * 8, diag * 0.02, 1e-6);
+  res.boxes = diffRegions(A, B, res, gap, diag);
+  res.stats = { same, onlyA, onlyB, boxes: res.boxes.length };
+  return res;
+}
+
+/* 差异图元按连通关系归并成区域框 */
+function diffRegions(A, B, res, gap, diag) {
+  const segs = [];
+  for (let i = 0; i < A.lines.length; i++) if (!res.aLine[i]) segs.push(A.lines[i]);
+  for (let i = 0; i < B.lines.length; i++) if (!res.bLine[i]) segs.push(B.lines[i]);
+
+  const n = segs.length;
+  const parent = new Int32Array(n * 2);
+  for (let i = 0; i < parent.length; i++) parent[i] = i;
+  const find = (x) => { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; };
+  const uni = (a, b) => { a = find(a); b = find(b); if (a !== b) parent[a] = b; };
+
+  const cell = Math.max(gap, 1e-9);
+  const grid = new Map();
+  const kf = (x, y) => Math.floor(x / cell) + '|' + Math.floor(y / cell);
+  for (let i = 0; i < n; i++) {
+    const s = segs[i];
+    for (let t = 0; t < 2; t++) {
+      const k = kf(t === 0 ? s.x1 : s.x2, t === 0 ? s.y1 : s.y2);
+      let arr = grid.get(k);
+      if (!arr) { arr = []; grid.set(k, arr); }
+      arr.push(i * 2 + t);
+    }
+  }
+  const px = (node) => (node % 2 === 0 ? segs[node >> 1].x1 : segs[node >> 1].x2);
+  const py = (node) => (node % 2 === 0 ? segs[node >> 1].y1 : segs[node >> 1].y2);
+
+  for (const [k, arr] of grid) {
+    const parts = k.split('|');
+    const bx = Number(parts[0]), by = Number(parts[1]);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        const other = grid.get((bx + dx) + '|' + (by + dy));
+        if (!other) continue;
+        for (const aNode of arr) {
+          const ax = px(aNode), ay = py(aNode);
+          for (const bNode of other) {
+            if (bNode === aNode) continue;
+            if (Math.abs(ax - px(bNode)) <= gap && Math.abs(ay - py(bNode)) <= gap) uni(aNode, bNode);
+          }
+        }
+      }
+    }
+  }
+
+  const groups = new Map();
+  for (let i = 0; i < n; i++) {
+    const r = find(i * 2);
+    const s = segs[i];
+    let g = groups.get(r);
+    if (!g) { g = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity, n: 0 }; groups.set(r, g); }
+    g.x0 = Math.min(g.x0, s.x1, s.x2); g.x1 = Math.max(g.x1, s.x1, s.x2);
+    g.y0 = Math.min(g.y0, s.y1, s.y2); g.y1 = Math.max(g.y1, s.y1, s.y2);
+    g.n++;
+  }
+
+  const boxes = Array.from(groups.values());
+
+  const extras = [];
+  for (let i = 0; i < A.arcs.length; i++) if (!res.aArc[i]) {
+    const a = A.arcs[i];
+    extras.push({ x0: a.cx - a.r, y0: a.cy - a.r, x1: a.cx + a.r, y1: a.cy + a.r, n: 2 });
+  }
+  for (let i = 0; i < B.arcs.length; i++) if (!res.bArc[i]) {
+    const a = B.arcs[i];
+    extras.push({ x0: a.cx - a.r, y0: a.cy - a.r, x1: a.cx + a.r, y1: a.cy + a.r, n: 2 });
+  }
+  for (let i = 0; i < A.points.length; i++) if (!res.aPt[i]) {
+    extras.push({ x0: A.points[i].x, y0: A.points[i].y, x1: A.points[i].x, y1: A.points[i].y, n: 1 });
+  }
+  for (let i = 0; i < B.points.length; i++) if (!res.bPt[i]) {
+    extras.push({ x0: B.points[i].x, y0: B.points[i].y, x1: B.points[i].x, y1: B.points[i].y, n: 1 });
+  }
+  const pushText = (t) => {
+    const w = String(t.s || '').length * (t.h || 2.5) * 0.62;
+    extras.push({ x0: t.x, y0: t.y - (t.h || 2.5), x1: t.x + w, y1: t.y, n: 1 });
+  };
+  for (let i = 0; i < A.texts.length; i++) if (!res.aTx[i]) pushText(A.texts[i]);
+  for (let i = 0; i < B.texts.length; i++) if (!res.bTx[i]) pushText(B.texts[i]);
+
+  for (const e of extras) {
+    let merged = false;
+    for (const b of boxes) {
+      if (e.x0 <= b.x1 + gap && e.x1 >= b.x0 - gap && e.y0 <= b.y1 + gap && e.y1 >= b.y0 - gap) {
+        b.x0 = Math.min(b.x0, e.x0); b.y0 = Math.min(b.y0, e.y0);
+        b.x1 = Math.max(b.x1, e.x1); b.y1 = Math.max(b.y1, e.y1);
+        b.n += e.n; merged = true; break;
+      }
+    }
+    if (!merged) boxes.push(e);
+  }
+
+  let changed = true;
+  while (changed) {
+    changed = false;
+    outer:
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i], b = boxes[j];
+        if (a.x0 <= b.x1 + gap && a.x1 >= b.x0 - gap && a.y0 <= b.y1 + gap && a.y1 >= b.y0 - gap) {
+          a.x0 = Math.min(a.x0, b.x0); a.y0 = Math.min(a.y0, b.y0);
+          a.x1 = Math.max(a.x1, b.x1); a.y1 = Math.max(a.y1, b.y1);
+          a.n += b.n;
+          boxes.splice(j, 1);
+          changed = true;
+          break outer;
+        }
+      }
+    }
+  }
+
+  const pad = Math.max(gap * 0.5, diag * 0.005);
+  const out = boxes.map(b => ({
+    x0: b.x0 - pad, y0: b.y0 - pad, x1: b.x1 + pad, y1: b.y1 + pad, n: b.n
+  }));
+  out.sort((a, b) => b.n - a.n);
+  return out.slice(0, 200);
+}
+
+/* =========================================================
+ *  5. 渲染
+ * ========================================================= */
+const canvas = document.getElementById('cv');
+const ctx = canvas.getContext('2d');
+
+const state = {
+  A: null,
+  B: null,
+  BRaw: null,
+  diff: null,
+  view: { cx: 0, cy: 0, scale: 1 },
+  tol: 0.5,
+  raw: false,
+  showBoxes: true,
+  showOrigin: true,
+  onlyDiff: false,
+  align: 'origin'
+};
+
+function viewTf(W, H) {
+  const s = state.view.scale, cx = state.view.cx, cy = state.view.cy;
+  return {
+    X: (x) => (x - cx) * s + W / 2,
+    Y: (y) => H / 2 - (y - cy) * s,
+    wx: (px) => (px - W / 2) / s + cx,
+    wy: (py) => cy - (py - H / 2) / s,
+    s
+  };
+}
+
+function strokeSegs(list, flags, want, tf, color, lw, cull) {
+  if (!list || !list.length) return;
+  ctx.beginPath();
+  let any = false;
+  for (let i = 0; i < list.length; i++) {
+    if (flags) {
+      const m = flags[i] === 1;
+      if (want === 'match' && !m) continue;
+      if (want === 'diff' && m) continue;
+    }
+    const l = list[i];
+    if (cull && ((l.x1 < cull.x0 && l.x2 < cull.x0) || (l.x1 > cull.x1 && l.x2 > cull.x1) ||
+        (l.y1 < cull.y0 && l.y2 < cull.y0) || (l.y1 > cull.y1 && l.y2 > cull.y1))) continue;
+    ctx.moveTo(tf.X(l.x1), tf.Y(l.y1));
+    ctx.lineTo(tf.X(l.x2), tf.Y(l.y2));
+    any = true;
+  }
+  if (any) { ctx.strokeStyle = color; ctx.lineWidth = lw; ctx.stroke(); }
+}
+
+function strokeArcs(list, flags, want, tf, color, lw, cull) {
+  if (!list || !list.length) return;
+  ctx.beginPath();
+  let any = false;
+  for (let i = 0; i < list.length; i++) {
+    if (flags) {
+      const m = flags[i] === 1;
+      if (want === 'match' && !m) continue;
+      if (want === 'diff' && m) continue;
+    }
+    const a = list[i];
+    const R = a.r * tf.s;
+    if (R < 0.35) continue;
+    if (cull) {
+      const sx = tf.X(a.cx), sy = tf.Y(a.cy);
+      if (sx + R < -50 || sx - R > cull.W + 50 || sy + R < -50 || sy - R > cull.H + 50) continue;
+    }
+    ctx.moveTo(tf.X(a.cx + a.r * Math.cos(a.a0)), tf.Y(a.cy + a.r * Math.sin(a.a0)));
+    ctx.arc(tf.X(a.cx), tf.Y(a.cy), R, -a.a0, -a.a1, true);
+    any = true;
+  }
+  if (any) { ctx.strokeStyle = color; ctx.lineWidth = lw; ctx.stroke(); }
+}
+
+function drawGrid(W, H, tf) {
+  const stepRaw = 90 / tf.s;
+  const pow = Math.pow(10, Math.floor(Math.log10(stepRaw)));
+  const base = stepRaw / pow;
+  const mult = base <= 1 ? 1 : base <= 2 ? 2 : base <= 5 ? 5 : 10;
+  const step = mult * pow;
+
+  const wx0 = tf.wx(0), wx1 = tf.wx(W), wy0 = tf.wy(H), wy1 = tf.wy(0);
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = '#111820';
+  ctx.beginPath();
+  for (let x = Math.floor(wx0 / step) * step; x <= wx1; x += step) {
+    const px = Math.round(tf.X(x)) + 0.5;
+    ctx.moveTo(px, 0); ctx.lineTo(px, H);
+  }
+  for (let y = Math.floor(wy0 / step) * step; y <= wy1; y += step) {
+    const py = Math.round(tf.Y(y)) + 0.5;
+    ctx.moveTo(0, py); ctx.lineTo(W, py);
+  }
+  ctx.stroke();
+}
+
+function render() {
+  const W = canvas.clientWidth, H = canvas.clientHeight;
+  if (!W || !H) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) {
+    canvas.width = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = '#0a0e13';
+  ctx.fillRect(0, 0, W, H);
+
+  const tf = viewTf(W, H);
+  drawGrid(W, H, tf);
+
+  const cull = { x0: tf.wx(-20), x1: tf.wx(W + 20), y0: tf.wy(H + 20), y1: tf.wy(-20), W, H };
+  const A = state.A && state.A.geom;
+  const B = state.B && state.B.geom;
+  const D = state.diff;
+
+  const C_MATCH = '#818da0';
+  const C_B = '#35d07f';
+
+  if (state.raw || !D) {
+    if (A && !state.onlyDiff) {
+      strokeSegs(A.lines, null, 'all', tf, 'rgba(255,82,82,0.62)', 3.6, cull);
+      strokeArcs(A.arcs, null, 'all', tf, 'rgba(255,82,82,0.62)', 3.6, cull);
+    }
+    if (B) {
+      strokeSegs(B.lines, null, 'all', tf, C_B, 1.2, cull);
+      strokeArcs(B.arcs, null, 'all', tf, C_B, 1.2, cull);
+    }
+  } else {
+    if (A) {
+      strokeSegs(A.lines, D.aLine, 'diff', tf, 'rgba(255,213,74,0.15)', 6, cull);
+      strokeArcs(A.arcs, D.aArc, 'diff', tf, 'rgba(255,213,74,0.15)', 6, cull);
+    }
+    if (B) {
+      strokeSegs(B.lines, D.bLine, 'diff', tf, 'rgba(255,213,74,0.15)', 6, cull);
+      strokeArcs(B.arcs, D.bArc, 'diff', tf, 'rgba(255,213,74,0.15)', 6, cull);
+    }
+    if (A) {
+      if (!state.onlyDiff) {
+        strokeSegs(A.lines, D.aLine, 'match', tf, C_MATCH, 1, cull);
+        strokeArcs(A.arcs, D.aArc, 'match', tf, C_MATCH, 1, cull);
+      }
+      strokeSegs(A.lines, D.aLine, 'diff', tf, '#ff5252', 1.4, cull);
+      strokeArcs(A.arcs, D.aArc, 'diff', tf, '#ff5252', 1.4, cull);
+    }
+    if (B) {
+      strokeSegs(B.lines, D.bLine, 'diff', tf, C_B, 1.4, cull);
+      strokeArcs(B.arcs, D.bArc, 'diff', tf, C_B, 1.4, cull);
+    }
+  }
+
+  const drawTexts = (g, flags, isA) => {
+    if (!g) return;
+    for (let i = 0; i < g.texts.length; i++) {
+      const t = g.texts[i];
+      const size = t.h * tf.s;
+      if (size < 6 || size > 260) continue;
+      const px = tf.X(t.x), py = tf.Y(t.y);
+      if (px < -200 || px > W + 200 || py < -200 || py > H + 200) continue;
+
+      let col;
+      if (!state.raw && D && flags) {
+        col = flags[i] ? 'rgba(165,176,192,0.9)'
+                       : (isA ? 'rgba(255,110,110,0.95)' : 'rgba(80,215,145,0.95)');
+      } else {
+        col = isA ? 'rgba(255,120,120,0.95)' : 'rgba(90,215,150,0.95)';
+      }
+
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(-(t.rot || 0));
+      ctx.font = size + 'px "Microsoft YaHei",sans-serif';
+      ctx.fillStyle = col;
+      ctx.textBaseline = 'bottom';
+      ctx.fillText(String(t.s).slice(0, 60), 0, 0);
+      ctx.restore();
+    }
+  };
+  drawTexts(A, D && D.aTx, true);
+  drawTexts(B, D && D.bTx, false);
+
+  if (state.showBoxes && D && D.boxes && D.boxes.length) {
+    for (const b of D.boxes) {
+      const x0 = tf.X(b.x0), y0 = tf.Y(b.y1), x1 = tf.X(b.x1), y1 = tf.Y(b.y0);
+      const w = x1 - x0, h = y1 - y0;
+      if (w < 2 || h < 2) continue;
+      if (x1 < -100 || x0 > W + 100 || y1 < -100 || y0 > H + 100) continue;
+      ctx.fillStyle = 'rgba(255,213,74,0.09)';
+      ctx.fillRect(x0, y0, w, h);
+      ctx.strokeStyle = 'rgba(255,213,74,0.95)';
+      ctx.lineWidth = 1.3;
+      ctx.setLineDash([6, 4]);
+      ctx.strokeRect(x0 + 0.5, y0 + 0.5, w, h);
+      ctx.setLineDash([]);
+      if (w > 54 && h > 26) {
+        const label = '差异 ' + b.n;
+        ctx.font = '600 11px "Microsoft YaHei",sans-serif';
+        const tw = ctx.measureText(label).width + 10;
+        ctx.fillStyle = 'rgba(255,213,74,0.95)';
+        ctx.fillRect(x0, y0 - 15, tw, 14);
+        ctx.fillStyle = '#1a1406';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, x0 + 5, y0 - 8);
+      }
+    }
+  }
+
+  if (state.showOrigin) {
+    const ox = tf.X(0), oy = tf.Y(0);
+    ctx.strokeStyle = 'rgba(57,208,216,0.8)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(ox - 12, oy); ctx.lineTo(ox + 12, oy);
+    ctx.moveTo(ox, oy - 12); ctx.lineTo(ox, oy + 12);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(ox, oy, 4, 0, TAU);
+    ctx.stroke();
+  }
+
+  $('#hudScale').textContent = tf.s >= 1 ? '1:' + (1 / tf.s).toFixed(2) : tf.s.toFixed(3) + ':1';
+}
+
+/* =========================================================
+ *  6. 缩放 / 平移
+ * ========================================================= */
+let dragging = false, lastX = 0, lastY = 0;
+
+canvas.addEventListener('pointerdown', (e) => {
+  dragging = true;
+  lastX = e.clientX; lastY = e.clientY;
+  canvas.classList.add('drag');
+  canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener('pointermove', (e) => {
+  const rect = canvas.getBoundingClientRect();
+  const tf = viewTf(canvas.clientWidth, canvas.clientHeight);
+  const px = e.clientX - rect.left, py = e.clientY - rect.top;
+  $('#hudXY').textContent = tf.wx(px).toFixed(3) + ', ' + tf.wy(py).toFixed(3);
+
+  if (!dragging) return;
+  const dx = e.clientX - lastX, dy = e.clientY - lastY;
+  lastX = e.clientX; lastY = e.clientY;
+  state.view.cx -= dx / state.view.scale;
+  state.view.cy += dy / state.view.scale;
+  render();
+});
+canvas.addEventListener('pointerup', (e) => {
+  dragging = false;
+  canvas.classList.remove('drag');
+  try { canvas.releasePointerCapture(e.pointerId); } catch (err) {}
+});
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const rect = canvas.getBoundingClientRect();
+  const px = e.clientX - rect.left, py = e.clientY - rect.top;
+  const tf = viewTf(canvas.clientWidth, canvas.clientHeight);
+  const wx = tf.wx(px), wy = tf.wy(py);
+  const ns = Math.min(Math.max(state.view.scale * (e.deltaY < 0 ? 1.12 : 1 / 1.12), 1e-6), 1e6);
+  state.view.scale = ns;
+  const W = canvas.clientWidth, H = canvas.clientHeight;
+  state.view.cx = wx - (px - W / 2) / ns;
+  state.view.cy = wy + (py - H / 2) / ns;
+  render();
+}, { passive: false });
+
+canvas.addEventListener('dblclick', () => fitView());
+
+/* =========================================================
+ *  7. 业务
+ * ========================================================= */
+function toast(msg, isErr) {
+  const el = $('#toast');
+  el.textContent = msg;
+  el.className = 'toast show' + (isErr ? ' err' : '');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => { el.className = 'toast'; }, 2400);
+}
+
+async function readFileText(file) {
+  const buf = await file.arrayBuffer();
+  let txt;
+  try {
+    txt = new TextDecoder('utf-8', { fatal: true }).decode(buf);
+  } catch (e) {
+    try { txt = new TextDecoder('gbk').decode(buf); }
+    catch (e2) { txt = new TextDecoder('utf-8').decode(buf); }
+  }
+  if (txt.indexOf('\uFFFD') >= 0) {
+    try { txt = new TextDecoder('gbk').decode(buf); } catch (e) {}
+  }
+  return txt;
+}
+
+function elCount(g) {
+  return g ? g.lines.length + g.arcs.length + g.points.length + g.texts.length : 0;
+}
+
+function fitView() {
+  const bs = [];
+  if (state.A && state.A.geom.bounds) bs.push(state.A.geom.bounds);
+  if (state.B && state.B.geom.bounds) bs.push(state.B.geom.bounds);
+  if (!bs.length) { state.view = { cx: 0, cy: 0, scale: 1 }; render(); return; }
+
+  const x0 = Math.min(...bs.map(b => b.x0)), y0 = Math.min(...bs.map(b => b.y0));
+  const x1 = Math.max(...bs.map(b => b.x1)), y1 = Math.max(...bs.map(b => b.y1));
+  const W = canvas.clientWidth || 800, H = canvas.clientHeight || 600;
+  const s = Math.min(W / Math.max(x1 - x0, 1e-6), H / Math.max(y1 - y0, 1e-6)) * 0.86;
+  state.view = { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, scale: s };
+  render();
+}
+
+function updateHUD() {
+  const D = state.diff;
+  $('#hudSame').textContent = D ? D.stats.same : 0;
+  $('#hudA').textContent = D ? D.stats.onlyA : elCount(state.A && state.A.geom);
+  $('#hudB').textContent = D ? D.stats.onlyB : elCount(state.B && state.B.geom);
+  $('#hudBox').textContent = D ? D.stats.boxes : 0;
+}
+
+function renderList() {
+  $('#nameA').textContent = state.A ? state.A.name : '—';
+  $('#nameB').textContent = state.BRaw ? state.BRaw.name : '—';
+  $('#rowA').classList.toggle('on', !!state.A);
+  $('#rowB').classList.toggle('on', !!state.BRaw);
+  $('#btnSave').disabled = !state.A;
+}
+
+function recompute() {
+  state.diff = null;
+  state.B = null;
+
+  if (state.BRaw) {
+    let dx = 0, dy = 0;
+    if (state.align === 'center' && state.A && state.A.geom.bounds && state.BRaw.geom.bounds) {
+      const a = state.A.geom.bounds, b = state.BRaw.geom.bounds;
+      dx = (a.x0 + a.x1) / 2 - (b.x0 + b.x1) / 2;
+      dy = (a.y0 + a.y1) / 2 - (b.y0 + b.y1) / 2;
+    }
+    state.B = { name: state.BRaw.name, geom: translateGeom(state.BRaw.geom, dx, dy) };
+  }
+
+  if (state.A && state.B) {
+    state.diff = compareGeom(state.A.geom, state.B.geom, state.tol);
+  }
+
+  updateHUD();
+  renderList();
+  render();
+}
+
+async function loadSlot(slot, file) {
+  const text = await readFileText(file);
+  await new Promise(r => setTimeout(r, 10));
+  const doc = parseDXF(text);
+  const geom = flattenDoc(doc);
+  if (!elCount(geom)) throw new Error('未解析到图元');
+
+  if (slot === 'A') state.A = { name: file.name, geom };
+  else state.BRaw = { name: file.name, geom };
+}
+
+async function insertFiles(fileList) {
+  const files = Array.from(fileList || []).filter(f => /\.dxf$/i.test(f.name));
+  if (!files.length) { toast('请选择 .dxf 文件', true); return; }
+  if (files.length > 2) toast('只取前两份');
+
+  try {
+    if (files.length >= 2) {
+      await loadSlot('A', files[0]);
+      await loadSlot('B', files[1]);
+    } else {
+      const slot = !state.A ? 'A' : 'B';
+      await loadSlot(slot, files[0]);
+    }
+    recompute();
+    fitView();
+  } catch (err) {
+    console.error(err);
+    toast('解析失败：' + err.message, true);
+  }
+}
+
+function clearSlot(slot) {
+  if (slot === 'A') state.A = null;
+  else state.BRaw = null;
+  recompute();
+}
+
+/* =========================================================
+ *  8. 导出
+ * ========================================================= */
+function buildDXF() {
+  const L = [];
+  const w = (c, v) => { L.push(String(c)); L.push(String(v)); };
+
+  const A = state.A ? state.A.geom : null;
+  const B = state.B ? state.B.geom : null;
+  const boxes = (state.diff && state.diff.boxes) || [];
+
+  const all = [];
+  if (A && A.bounds) all.push(A.bounds);
+  if (B && B.bounds) all.push(B.bounds);
+  const ext = all.length ? {
+    x0: Math.min(...all.map(b => b.x0)), y0: Math.min(...all.map(b => b.y0)),
+    x1: Math.max(...all.map(b => b.x1)), y1: Math.max(...all.map(b => b.y1))
+  } : { x0: 0, y0: 0, x1: 1, y1: 1 };
+
+  w(0, 'SECTION'); w(2, 'HEADER');
+  w(9, '$ACADVER'); w(1, 'AC1009');
+  w(9, '$INSBASE'); w(10, '0.0'); w(20, '0.0'); w(30, '0.0');
+  w(9, '$EXTMIN'); w(10, nf(ext.x0)); w(20, nf(ext.y0)); w(30, '0.0');
+  w(9, '$EXTMAX'); w(10, nf(ext.x1)); w(20, nf(ext.y1)); w(30, '0.0');
+  w(9, '$LIMMIN'); w(10, nf(ext.x0)); w(20, nf(ext.y0));
+  w(9, '$LIMMAX'); w(10, nf(ext.x1)); w(20, nf(ext.y1));
+  w(9, '$INSUNITS'); w(70, '4');
+  w(0, 'ENDSEC');
+
+  w(0, 'SECTION'); w(2, 'TABLES');
+
+  w(0, 'TABLE'); w(2, 'LTYPE'); w(70, '1');
+  w(0, 'LTYPE'); w(2, 'CONTINUOUS'); w(70, '0'); w(3, 'Solid line');
+  w(72, '65'); w(73, '0'); w(40, '0.0');
+  w(0, 'ENDTAB');
+
+  w(0, 'TABLE'); w(2, 'LAYER'); w(70, '4');
+  const layer = (name, color) => {
+    w(0, 'LAYER'); w(2, name); w(70, '0'); w(62, String(color)); w(6, 'CONTINUOUS');
+  };
+  layer('0', 7);
+  layer('B1_块1', 1);
+  layer('B2_块2', 3);
+  layer('DIFF_差异', 2);
+  w(0, 'ENDTAB');
+
+  w(0, 'ENDSEC');
+
+  const putGeom = (g, lay) => {
+    if (!g) return;
+    for (const l of g.lines) {
+      w(0, 'LINE'); w(8, lay);
+      w(10, nf(l.x1)); w(20, nf(l.y1)); w(30, '0.0');
+      w(11, nf(l.x2)); w(21, nf(l.y2)); w(31, '0.0');
+    }
+    for (const a of g.arcs) {
+      const full = Math.abs((a.a1 - a.a0) - TAU) < 1e-6;
+      if (full) {
+        w(0, 'CIRCLE'); w(8, lay);
+        w(10, nf(a.cx)); w(20, nf(a.cy)); w(30, '0.0');
+        w(40, nf(a.r));
+      } else {
+        w(0, 'ARC'); w(8, lay);
+        w(10, nf(a.cx)); w(20, nf(a.cy)); w(30, '0.0');
+        w(40, nf(a.r));
+        w(50, nf(degOf(a.a0))); w(51, nf(degOf(a.a1)));
+      }
+    }
+    for (const t of g.texts) {
+      if (!t.s) continue;
+      w(0, 'TEXT'); w(8, lay);
+      w(10, nf(t.x)); w(20, nf(t.y)); w(30, '0.0');
+      w(40, nf(t.h || 2.5));
+      w(1, String(t.s).replace(/[\r\n]+/g, ' '));
+      w(50, nf(degOf(t.rot || 0)));
+    }
+    for (const p of g.points) {
+      w(0, 'POINT'); w(8, lay);
+      w(10, nf(p.x)); w(20, nf(p.y)); w(30, '0.0');
+    }
+  };
+
+  w(0, 'SECTION'); w(2, 'BLOCKS');
+
+  const blockHead = (name) => {
+    w(0, 'BLOCK'); w(8, '0'); w(2, name); w(70, '0');
+    w(10, '0.0'); w(20, '0.0'); w(30, '0.0');
+    w(3, name); w(1, '');
+  };
+  const blockEnd = () => { w(0, 'ENDBLK'); w(8, '0'); };
+
+  blockHead('块1'); putGeom(A, 'B1_块1'); blockEnd();
+  blockHead('块2'); putGeom(B, 'B2_块2'); blockEnd();
+
+  w(0, 'ENDSEC');
+
+  w(0, 'SECTION'); w(2, 'ENTITIES');
+
+  const putInsert = (name) => {
+    w(0, 'INSERT'); w(8, '0');
+    w(2, name);
+    w(10, '0.0'); w(20, '0.0'); w(30, '0.0');
+    w(41, '1.0'); w(42, '1.0'); w(50, '0.0');
+  };
+  putInsert('块1');
+  putInsert('块2');
+
+  for (const b of boxes) {
+    const q = [[b.x0, b.y0], [b.x1, b.y0], [b.x1, b.y1], [b.x0, b.y1]];
+    for (let i = 0; i < 4; i++) {
+      const p = q[i], n2 = q[(i + 1) % 4];
+      w(0, 'LINE'); w(8, 'DIFF_差异');
+      w(10, nf(p[0])); w(20, nf(p[1])); w(30, '0.0');
+      w(11, nf(n2[0])); w(21, nf(n2[1])); w(31, '0.0');
+    }
+  }
+
+  w(0, 'ENDSEC');
+  w(0, 'EOF');
+
+  return L.join('\r\n') + '\r\n';
+}
+
+async function saveDXF() {
+  if (!state.A) { toast('请先插入 DXF', true); return; }
+  const txt = buildDXF();
+  const base = (state.A.name || 'DXF').replace(/\.dxf$/i, '');
+  const name = base + '_核图.dxf';
+
+  if (window.showSaveFilePicker) {
+    try {
+      const handle = await window.showSaveFilePicker({
+        suggestedName: name,
+        types: [{ description: 'DXF', accept: { 'application/dxf': ['.dxf'] } }]
+      });
+      const wri = await handle.createWritable();
+      await wri.write(new Blob([txt], { type: 'text/plain;charset=utf-8' }));
+      await wri.close();
+      toast('已保存 ' + handle.name);
+      return;
+    } catch (e) {
+      if (e && e.name === 'AbortError') return;
+    }
+  }
+
+  const url = URL.createObjectURL(new Blob([txt], { type: 'application/dxf;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url; a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  toast('已下载 ' + name);
+}
+
+/* =========================================================
+ *  9. 事件
+ * ========================================================= */
+$('#fileDXF').addEventListener('change', (e) => {
+  const files = Array.from(e.target.files || []);
+  e.target.value = '';
+  if (files.length) insertFiles(files);
+});
+
+$('#clearA').addEventListener('click', () => clearSlot('A'));
+$('#clearB').addEventListener('click', () => clearSlot('B'));
+
+$('#tol').addEventListener('change', (e) => {
+  let v = parseFloat(e.target.value);
+  if (!isFinite(v) || v <= 0) v = 0.5;
+  e.target.value = v;
+  state.tol = v;
+  recompute();
+});
+
+$('#align').addEventListener('change', (e) => {
+  state.align = e.target.value;
+  recompute();
+  fitView();
+});
+
+$('#chkRaw').addEventListener('change', (e) => { state.raw = e.target.checked; render(); });
+$('#chkBox').addEventListener('change', (e) => { state.showBoxes = e.target.checked; render(); });
+$('#chkOrigin').addEventListener('change', (e) => { state.showOrigin = e.target.checked; render(); });
+$('#chkOnlyDiff').addEventListener('change', (e) => { state.onlyDiff = e.target.checked; render(); });
+
+$('#btnFit').addEventListener('click', fitView);
+$('#btnSave').addEventListener('click', saveDXF);
+window.addEventListener('resize', render);
+
+renderList();
+updateHUD();
+render();
+</script>
+</body>
+</html>
