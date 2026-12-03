@@ -49,6 +49,7 @@ aside::-webkit-scrollbar-thumb{background:#28323f;border-radius:3px;}
 .frow.on{border-color:#2f4152;}
 .dot{width:7px;height:7px;border-radius:2px;flex:0 0 auto;background:#3b4757;}
 .frow.on .dot.a{background:var(--red);} .frow.on .dot.b{background:var(--green);}
+.frow.on .dot.c{background:var(--yellow);}
 .tag{color:var(--muted);flex:0 0 auto;font-size:11.5px;}
 .frow.on .tag{color:#9fb0c4;}
 .fname{
@@ -138,6 +139,11 @@ canvas.drag{cursor:grabbing;}
         <span class="fname" id="nameB">—</span>
         <button class="fx" id="clearB" title="移除">×</button>
       </div>
+      <div class="frow" id="rowC">
+        <i class="dot c"></i><span class="tag">块3</span>
+        <span class="fname" id="nameC">—</span>
+        <button class="fx" id="clearC" title="移除">×</button>
+      </div>
     </div>
 
     <div class="grp">
@@ -156,6 +162,9 @@ canvas.drag{cursor:grabbing;}
       <label class="chk"><input type="checkbox" id="chkBox" checked> 差异框</label>
       <label class="chk"><input type="checkbox" id="chkOrigin" checked> 原点标记</label>
       <label class="chk"><input type="checkbox" id="chkOnlyDiff"> 仅差异</label>
+      <label class="chk"><input type="checkbox" id="chkHideA"> 隐藏块1</label>
+      <label class="chk"><input type="checkbox" id="chkHideB"> 隐藏块2</label>
+      <label class="chk"><input type="checkbox" id="chkHideC"> 隐藏块3</label>
     </div>
 
     <button class="save" id="btnSave" disabled>另存为</button>
@@ -170,6 +179,7 @@ canvas.drag{cursor:grabbing;}
       <span>相同 <b id="hudSame">0</b></span>
       <span>仅块1 <b id="hudA">0</b></span>
       <span>仅块2 <b id="hudB">0</b></span>
+      <span>仅块3 <b id="hudC">0</b></span>
       <span>差异 <b id="hudBox">0</b></span>
       <i></i>
       <span><b id="hudScale">1:1</b></span>
@@ -861,13 +871,19 @@ const state = {
   A: null,
   B: null,
   BRaw: null,
+  C: null,
+  CRaw: null,
   diff: null,
+  diffC: null,
   view: { cx: 0, cy: 0, scale: 1 },
   tol: 0.5,
   raw: false,
   showBoxes: true,
   showOrigin: true,
   onlyDiff: false,
+  hideA: false,
+  hideB: false,
+  hideC: false,
   align: 'origin'
 };
 
@@ -964,12 +980,15 @@ function render() {
   drawGrid(W, H, tf);
 
   const cull = { x0: tf.wx(-20), x1: tf.wx(W + 20), y0: tf.wy(H + 20), y1: tf.wy(-20), W, H };
-  const A = state.A && state.A.geom;
-  const B = state.B && state.B.geom;
+  const A = !state.hideA && state.A && state.A.geom;
+  const B = !state.hideB && state.B && state.B.geom;
+  const C = !state.hideC && state.C && state.C.geom;
   const D = state.diff;
+  const DC = state.diffC;
 
   const C_MATCH = '#818da0';
   const C_B = '#35d07f';
+  const C_C = '#ffd54a';
 
   if (state.raw || !D) {
     if (A && !state.onlyDiff) {
@@ -997,13 +1016,25 @@ function render() {
       strokeSegs(A.lines, D.aLine, 'diff', tf, '#ff5252', 1.4, cull);
       strokeArcs(A.arcs, D.aArc, 'diff', tf, '#ff5252', 1.4, cull);
     }
-    if (B) {
+    if (B && D) {
       strokeSegs(B.lines, D.bLine, 'diff', tf, C_B, 1.4, cull);
       strokeArcs(B.arcs, D.bArc, 'diff', tf, C_B, 1.4, cull);
     }
   }
 
-  const drawTexts = (g, flags, isA) => {
+  if (C) {
+    if (!state.raw && DC) {
+      strokeSegs(C.lines, DC.bLine, 'diff', tf, 'rgba(255,213,74,0.18)', 6, cull);
+      strokeArcs(C.arcs, DC.bArc, 'diff', tf, 'rgba(255,213,74,0.18)', 6, cull);
+      strokeSegs(C.lines, DC.bLine, 'diff', tf, C_C, 1.5, cull);
+      strokeArcs(C.arcs, DC.bArc, 'diff', tf, C_C, 1.5, cull);
+    } else if (!state.onlyDiff) {
+      strokeSegs(C.lines, null, 'all', tf, C_C, 1.2, cull);
+      strokeArcs(C.arcs, null, 'all', tf, C_C, 1.2, cull);
+    }
+  }
+
+  const drawTexts = (g, flags, mode) => {
     if (!g) return;
     for (let i = 0; i < g.texts.length; i++) {
       const t = g.texts[i];
@@ -1013,11 +1044,16 @@ function render() {
       if (px < -200 || px > W + 200 || py < -200 || py > H + 200) continue;
 
       let col;
-      if (!state.raw && D && flags) {
-        col = flags[i] ? 'rgba(165,176,192,0.9)'
-                       : (isA ? 'rgba(255,110,110,0.95)' : 'rgba(80,215,145,0.95)');
+      const diffCol = mode === 'a' ? 'rgba(255,110,110,0.95)'
+                    : mode === 'c' ? 'rgba(255,213,74,0.95)'
+                    : 'rgba(80,215,145,0.95)';
+      const rawCol = mode === 'a' ? 'rgba(255,120,120,0.95)'
+                   : mode === 'c' ? 'rgba(255,213,74,0.95)'
+                   : 'rgba(90,215,150,0.95)';
+      if (!state.raw && flags) {
+        col = flags[i] ? 'rgba(165,176,192,0.9)' : diffCol;
       } else {
-        col = isA ? 'rgba(255,120,120,0.95)' : 'rgba(90,215,150,0.95)';
+        col = rawCol;
       }
 
       ctx.save();
@@ -1030,11 +1066,15 @@ function render() {
       ctx.restore();
     }
   };
-  drawTexts(A, D && D.aTx, true);
-  drawTexts(B, D && D.bTx, false);
+  drawTexts(A, D && D.aTx, 'a');
+  drawTexts(B, D && D.bTx, 'b');
+  drawTexts(C, DC && DC.bTx, 'c');
 
-  if (state.showBoxes && D && D.boxes && D.boxes.length) {
-    for (const b of D.boxes) {
+  const allBoxes = [];
+  if (D && D.boxes) allBoxes.push(...D.boxes);
+  if (DC && DC.boxes) allBoxes.push(...DC.boxes);
+  if (state.showBoxes && allBoxes.length) {
+    for (const b of allBoxes) {
       const x0 = tf.X(b.x0), y0 = tf.Y(b.y1), x1 = tf.X(b.x1), y1 = tf.Y(b.y0);
       const w = x1 - x0, h = y1 - y0;
       if (w < 2 || h < 2) continue;
@@ -1154,6 +1194,7 @@ function fitView() {
   const bs = [];
   if (state.A && state.A.geom.bounds) bs.push(state.A.geom.bounds);
   if (state.B && state.B.geom.bounds) bs.push(state.B.geom.bounds);
+  if (state.C && state.C.geom.bounds) bs.push(state.C.geom.bounds);
   if (!bs.length) { state.view = { cx: 0, cy: 0, scale: 1 }; render(); return; }
 
   const x0 = Math.min(...bs.map(b => b.x0)), y0 = Math.min(...bs.map(b => b.y0));
@@ -1166,36 +1207,50 @@ function fitView() {
 
 function updateHUD() {
   const D = state.diff;
+  const DC = state.diffC;
   $('#hudSame').textContent = D ? D.stats.same : 0;
   $('#hudA').textContent = D ? D.stats.onlyA : elCount(state.A && state.A.geom);
   $('#hudB').textContent = D ? D.stats.onlyB : elCount(state.B && state.B.geom);
-  $('#hudBox').textContent = D ? D.stats.boxes : 0;
+  $('#hudC').textContent = DC ? DC.stats.onlyB : elCount(state.C && state.C.geom);
+  $('#hudBox').textContent = ((D ? D.stats.boxes : 0) + (DC ? DC.stats.boxes : 0));
 }
 
 function renderList() {
   $('#nameA').textContent = state.A ? state.A.name : '—';
   $('#nameB').textContent = state.BRaw ? state.BRaw.name : '—';
+  $('#nameC').textContent = state.CRaw ? state.CRaw.name : '—';
   $('#rowA').classList.toggle('on', !!state.A);
   $('#rowB').classList.toggle('on', !!state.BRaw);
+  $('#rowC').classList.toggle('on', !!state.CRaw);
   $('#btnSave').disabled = !state.A;
+}
+
+function placeRaw(raw, ab) {
+  if (!raw) return null;
+  let dx = 0, dy = 0;
+  if (state.align === 'center' && ab && raw.geom.bounds) {
+    const b = raw.geom.bounds;
+    dx = (ab.x0 + ab.x1) / 2 - (b.x0 + b.x1) / 2;
+    dy = (ab.y0 + ab.y1) / 2 - (b.y0 + b.y1) / 2;
+  }
+  return { name: raw.name, geom: translateGeom(raw.geom, dx, dy) };
 }
 
 function recompute() {
   state.diff = null;
+  state.diffC = null;
   state.B = null;
+  state.C = null;
 
-  if (state.BRaw) {
-    let dx = 0, dy = 0;
-    if (state.align === 'center' && state.A && state.A.geom.bounds && state.BRaw.geom.bounds) {
-      const a = state.A.geom.bounds, b = state.BRaw.geom.bounds;
-      dx = (a.x0 + a.x1) / 2 - (b.x0 + b.x1) / 2;
-      dy = (a.y0 + a.y1) / 2 - (b.y0 + b.y1) / 2;
-    }
-    state.B = { name: state.BRaw.name, geom: translateGeom(state.BRaw.geom, dx, dy) };
-  }
+  const ab = (state.A && state.A.geom.bounds) || null;
+  state.B = placeRaw(state.BRaw, ab);
+  state.C = placeRaw(state.CRaw, ab);
 
   if (state.A && state.B) {
     state.diff = compareGeom(state.A.geom, state.B.geom, state.tol);
+  }
+  if (state.A && state.C) {
+    state.diffC = compareGeom(state.A.geom, state.C.geom, state.tol);
   }
 
   updateHUD();
@@ -1211,20 +1266,25 @@ async function loadSlot(slot, file) {
   if (!elCount(geom)) throw new Error('未解析到图元');
 
   if (slot === 'A') state.A = { name: file.name, geom };
-  else state.BRaw = { name: file.name, geom };
+  else if (slot === 'B') state.BRaw = { name: file.name, geom };
+  else state.CRaw = { name: file.name, geom };
 }
 
 async function insertFiles(fileList) {
   const files = Array.from(fileList || []).filter(f => /\.dxf$/i.test(f.name));
   if (!files.length) { toast('请选择 .dxf 文件', true); return; }
-  if (files.length > 2) toast('只取前两份');
+  if (files.length > 3) toast('只取前三份');
 
   try {
-    if (files.length >= 2) {
+    if (files.length >= 3) {
+      await loadSlot('A', files[0]);
+      await loadSlot('B', files[1]);
+      await loadSlot('C', files[2]);
+    } else if (files.length === 2) {
       await loadSlot('A', files[0]);
       await loadSlot('B', files[1]);
     } else {
-      const slot = !state.A ? 'A' : 'B';
+      const slot = !state.A ? 'A' : (!state.BRaw ? 'B' : 'C');
       await loadSlot(slot, files[0]);
     }
     recompute();
@@ -1237,7 +1297,8 @@ async function insertFiles(fileList) {
 
 function clearSlot(slot) {
   if (slot === 'A') state.A = null;
-  else state.BRaw = null;
+  else if (slot === 'B') state.BRaw = null;
+  else state.CRaw = null;
   recompute();
 }
 
@@ -1250,11 +1311,13 @@ function buildDXF() {
 
   const A = state.A ? state.A.geom : null;
   const B = state.B ? state.B.geom : null;
-  const boxes = (state.diff && state.diff.boxes) || [];
+  const C = state.C ? state.C.geom : null;
+  const boxes = [].concat((state.diff && state.diff.boxes) || [], (state.diffC && state.diffC.boxes) || []);
 
   const all = [];
   if (A && A.bounds) all.push(A.bounds);
   if (B && B.bounds) all.push(B.bounds);
+  if (C && C.bounds) all.push(C.bounds);
   const ext = all.length ? {
     x0: Math.min(...all.map(b => b.x0)), y0: Math.min(...all.map(b => b.y0)),
     x1: Math.max(...all.map(b => b.x1)), y1: Math.max(...all.map(b => b.y1))
@@ -1284,7 +1347,8 @@ function buildDXF() {
   layer('0', 7);
   layer('B1_块1', 1);
   layer('B2_块2', 3);
-  layer('DIFF_差异', 2);
+  layer('B3_块3', 2);
+  layer('DIFF_差异', 6);
   w(0, 'ENDTAB');
 
   w(0, 'ENDSEC');
@@ -1334,6 +1398,7 @@ function buildDXF() {
 
   blockHead('块1'); putGeom(A, 'B1_块1'); blockEnd();
   blockHead('块2'); putGeom(B, 'B2_块2'); blockEnd();
+  blockHead('块3'); putGeom(C, 'B3_块3'); blockEnd();
 
   w(0, 'ENDSEC');
 
@@ -1347,6 +1412,7 @@ function buildDXF() {
   };
   putInsert('块1');
   putInsert('块2');
+  putInsert('块3');
 
   for (const b of boxes) {
     const q = [[b.x0, b.y0], [b.x1, b.y0], [b.x1, b.y1], [b.x0, b.y1]];
@@ -1407,6 +1473,7 @@ $('#fileDXF').addEventListener('change', (e) => {
 
 $('#clearA').addEventListener('click', () => clearSlot('A'));
 $('#clearB').addEventListener('click', () => clearSlot('B'));
+$('#clearC').addEventListener('click', () => clearSlot('C'));
 
 $('#tol').addEventListener('change', (e) => {
   let v = parseFloat(e.target.value);
@@ -1426,6 +1493,9 @@ $('#chkRaw').addEventListener('change', (e) => { state.raw = e.target.checked; r
 $('#chkBox').addEventListener('change', (e) => { state.showBoxes = e.target.checked; render(); });
 $('#chkOrigin').addEventListener('change', (e) => { state.showOrigin = e.target.checked; render(); });
 $('#chkOnlyDiff').addEventListener('change', (e) => { state.onlyDiff = e.target.checked; render(); });
+$('#chkHideA').addEventListener('change', (e) => { state.hideA = e.target.checked; render(); });
+$('#chkHideB').addEventListener('change', (e) => { state.hideB = e.target.checked; render(); });
+$('#chkHideC').addEventListener('change', (e) => { state.hideC = e.target.checked; render(); });
 
 $('#btnFit').addEventListener('click', fitView);
 $('#btnSave').addEventListener('click', saveDXF);
